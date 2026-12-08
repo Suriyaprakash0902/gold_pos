@@ -1,0 +1,47 @@
+name: CI
+on:
+  push: { branches: [main, develop] }
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: root, POSTGRES_PASSWORD: ci_owner_pw, POSTGRES_DB: gold_saas_test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.3', extensions: pdo_pgsql, bcmath, intl, zip, gd }
+      - run: composer install --no-interaction --prefer-dist
+      - name: Create restricted app role
+        env: { PGPASSWORD: ci_owner_pw }
+        run: |
+          psql -h 127.0.0.1 -U root -d gold_saas_test -c "CREATE ROLE gold_app LOGIN PASSWORD 'ci_app_pw' NOSUPERUSER NOBYPASSRLS;" \
+            -c "GRANT USAGE ON SCHEMA public TO gold_app;" -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;" \
+            -c "ALTER DEFAULT PRIVILEGES FOR ROLE root IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO gold_app;" \
+            -c "ALTER DEFAULT PRIVILEGES FOR ROLE root IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO gold_app;"
+      - name: Prepare env
+        run: |
+          cp .env.example .env.testing
+          sed -i 's/^APP_ENV=.*/APP_ENV=testing/; s/^DB_DATABASE=.*/DB_DATABASE=gold_saas_test/; s/^DB_PASSWORD=.*/DB_PASSWORD=ci_app_pw/; s/^DB_OWNER_PASSWORD=.*/DB_OWNER_PASSWORD=ci_owner_pw/; s/^CACHE_STORE=.*/CACHE_STORE=array/; s/^SESSION_DRIVER=.*/SESSION_DRIVER=array/; s/^QUEUE_CONNECTION=.*/QUEUE_CONNECTION=sync/' .env.testing
+          echo "SKIP_DEMO=true" >> .env.testing
+          php artisan key:generate --env=testing
+      - run: php vendor/bin/phpunit
+      - run: composer audit
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
