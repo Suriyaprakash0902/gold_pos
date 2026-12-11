@@ -112,7 +112,7 @@ return [
     |
     */
 
-    // Super-admin TOTP. Always enforced when APP_ENV=production regardless of this value.
+    // Super-admin TOTP. On by default; set PLATFORM_MFA_REQUIRED=false to switch it off.
     'platform_mfa_required' => (bool) env('PLATFORM_MFA_REQUIRED', true),
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),

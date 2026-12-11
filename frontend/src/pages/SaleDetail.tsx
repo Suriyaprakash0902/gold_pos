@@ -7,6 +7,7 @@ import { ApprovalChip, useApproval } from '@/components/approvals';
 import { PaymentPanel, type Tender } from '@/components/billing';
 import { Badge, Button, Card, Dialog, Field, KV, NumInput, PageHeader, Select, Skeleton, StatusBadge, Textarea } from '@/components/ui';
 import { download, errMsg, get, newIdemKey, post } from '@/lib/api';
+import { appUrl } from '@/lib/base';
 import { dateTime, grams, label, money } from '@/lib/format';
 import { useCan } from '@/store/session';
 
@@ -30,7 +31,7 @@ export default function SaleDetail() {
   const refresh = () => { qc.invalidateQueries({ queryKey: ['sale', id] }); qc.invalidateQueries({ queryKey: ['table'] }); };
 
   if (q.isLoading || !s) return <div className="p-6"><Skeleton className="h-96" /></div>;
-  const print = (format: string) => window.open(`/sales/${s.id}/print?format=${format}&auto=1`, '_blank', 'noopener');
+  const print = (format: string) => window.open(appUrl(`/sales/${s.id}/print?format=${format}&auto=1`), '_blank', 'noopener');
   const canReturn = ['finalized', 'partially_returned'].includes(s.status) && can('sales.return');
   return (
     <div className="mx-auto max-w-6xl p-4 lg:p-6">
@@ -79,7 +80,7 @@ export default function SaleDetail() {
           <Card title="Totals">
             <KV cols={2} items={[
               ['Taxable', money(s.taxable_amount)], [s.intra_state ? 'CGST + SGST' : 'IGST', money(s.tax_amount)], ['Round off', money(s.round_off)], ['Invoice total', <b key="t">{money(s.invoice_total)}</b>],
-              ['Old gold credit', money(s.exchange_credit)], ['Advance used', money(s.advance_applied)], ['Paid', money(s.paid_amount)], ['Balance due', <b key="d" className="text-amber-700">{money(s.balance_due)}</b>],
+              ['Old gold credit', money(s.exchange_credit)], ['Chit redeemed', money(s.chit_applied)], ['Advance used', money(s.advance_applied)], ['Paid', money(s.paid_amount)], ['Balance due', <b key="d" className="text-amber-700">{money(s.balance_due)}</b>],
               ...(s.cogs_amount !== undefined ? [['Cost (COGS)', money(s.cogs_amount)] as [string, string]] : []), ...(Number(s.returned_amount) ? [['Returned', money(s.returned_amount)] as [string, string]] : []),
             ]} />
           </Card>

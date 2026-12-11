@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Access\AccessService;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Audit\AuditService;
+use App\Services\Chit\ChitService;
 use App\Services\Exchange\ExchangeService;
 use App\Services\Finance\JournalService;
 use App\Services\Finance\LedgerService;
@@ -45,7 +46,36 @@ class SaleService
         private NumberService $numbers,
         private AuditService $audit,
         private ExchangeService $exchange,
+        private ChitService $chits,
     ) {}
+
+    /**
+     * Totals with chit redemption: chits settle what is left after old-metal credit,
+     * any chit value above that goes to the customer's advance.
+     */
+    private function totalsWithChits(array $lines, array $settings, string $exchangeCredit, string $advance, array $chits): array
+    {
+        $base = ['rounding_step' => $settings['rounding_step'] ?? '1', 'exchange_credit' => $exchangeCredit];
+        $chitApplied = '0';
+        if ($chits) {
+            $gross = $this->engine->invoice(array_column($lines, 'calc'), $base);
+            $chits = ChitService::allocate($chits, Dec::sub($gross['invoice_total'], $exchangeCredit));
+            $chitApplied = array_reduce($chits, fn ($s, $c) => Dec::add($s, $c['applied']), '0');
+        }
+        $totals = $this->engine->invoice(array_column($lines, 'calc'), $base + ['advance_applied' => $advance, 'chit_applied' => $chitApplied]);
+        $totals['chit_value'] = Dec::money(array_reduce($chits, fn ($s, $c) => Dec::add($s, $c['valuation']['value']), '0'));
+        $totals['chit_to_advance'] = Dec::money(array_reduce($chits, fn ($s, $c) => Dec::add($s, $c['to_advance']), '0'));
+
+        return [$totals, $chits];
+    }
+
+    private function chitSummary(array $chits): array
+    {
+        return array_map(fn ($c) => [
+            'id' => $c['enrollment']->id, 'enrollment_number' => $c['enrollment']->enrollment_number,
+            'value' => $c['valuation']['value'], 'bonus' => $c['valuation']['bonus'], 'applied' => $c['applied'], 'to_advance' => $c['to_advance'],
+        ], $chits);
+    }
 
     // =================================================================== resolution
 
@@ -79,7 +109,7 @@ class SaleService
      * Turn cart input into engine inputs + stock references.
      * $lock = true inside finalisation: tags are locked FOR UPDATE.
      */
-    public function resolveLines(array $items, bool $intra, bool $lock): array
+    public function resolveLines(array $items, bool $intra, bool $lock, bool $allowNew = false): array
     {
         $locId = $this->ctx->requireLocation();
         $seenTags = [];
@@ -88,7 +118,15 @@ class SaleService
 
         foreach (array_values($items) as $i => $it) {
             $tag = null;
-            if (! empty($it['product_tag_id'])) {
+            $isNew = ! empty($it['new_product']);
+            if ($isNew) {
+                // Quick Sale item that is not in stock: product is found/created at finalisation,
+                // and the weight is brought into stock (opening) and sold in the same bill.
+                if (! $allowNew) {
+                    throw ValidationException::withMessages(["items.{$i}.new_product" => 'Items without stock can only be sold through Quick Sale.']);
+                }
+                $product = $this->newItemProduct($it, $i, $lock);
+            } elseif (! empty($it['product_tag_id'])) {
                 $tagId = (int) $it['product_tag_id'];
                 if (isset($seenTags[$tagId])) {
                     throw ValidationException::withMessages(["items.{$i}.product_tag_id" => 'The same tagged item is in the bill twice.']);
@@ -154,10 +192,79 @@ class SaleService
                 'calc' => $calc, 'product' => $product, 'tag' => $tag, 'rate' => $rate,
                 'system_rate' => $systemRate, 'rate_overridden' => Dec::cmp($appliedRate, $systemRate) !== 0,
                 'item_name' => trim((string) ($it['item_name'] ?? '')) ?: $product->name,
+                'new_item' => $isNew ? ['cost_rate' => $this->newItemCostRate($it, $product)] : null,
             ];
         }
 
         return $out;
+    }
+
+    /**
+     * Product for a Quick Sale item that is not in stock.
+     * Preview: an unsaved product (nothing is written). Finalise: the matching bulk product
+     * (same name, purity and category) is reused, otherwise a new one is created.
+     */
+    private function newItemProduct(array $it, int $i, bool $persist): Product
+    {
+        $name = trim((string) ($it['item_name'] ?? ''));
+        if ($name === '') {
+            throw ValidationException::withMessages(["items.{$i}.item_name" => 'Enter the item name for the new item.']);
+        }
+        $purity = \App\Models\Purity::where('is_active', true)->find($it['purity_id'] ?? 0);
+        if (! $purity) {
+            throw ValidationException::withMessages(["items.{$i}.purity_id" => 'Select the purity.']);
+        }
+        $category = \App\Models\Category::whereNull('parent_id')->where('metal_id', $purity->metal_id)->find($it['category_id'] ?? 0);
+        if (! $category) {
+            throw ValidationException::withMessages(["items.{$i}.category_id" => 'Select the category for the new item.']);
+        }
+
+        $existing = Product::with(['purity', 'taxRate'])
+            ->where('stock_type', 'bulk')->where('status', 'active')
+            ->where('purity_id', $purity->id)->where('category_id', $category->id)
+            ->whereRaw('lower(name) = ?', [mb_strtolower($name)])
+            ->orderBy('id')->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $attrs = [
+            'name' => mb_substr($name, 0, 160), 'metal_id' => $purity->metal_id, 'category_id' => $category->id, 'purity_id' => $purity->id,
+            'stock_type' => 'bulk', 'hsn_code' => $category->default_hsn ?: '7113',
+            'va_type' => $it['va_type'] ?? 'percent', 'va_value' => $it['va_value'] ?? '0',
+            'making_type' => $it['making_type'] ?? 'none', 'making_value' => $it['making_value'] ?? '0',
+            'stone_charge' => '0', 'hallmark_charge' => '0', 'reorder_weight' => '0', 'reorder_qty' => 0, 'status' => 'active',
+            'description' => 'Created from Quick Sale (item sold without stock entry).',
+        ];
+        if (! $persist) {
+            $p = new Product($attrs);
+            $p->setRelation('purity', $purity);
+            $p->setRelation('taxRate', null);
+
+            return $p;
+        }
+
+        $metal = strtoupper(substr((string) \App\Models\Metal::whereKey($purity->metal_id)->value('code'), 0, 1));
+        $cat = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', (string) ($category->code ?: $category->name)), 0, 3));
+        do {
+            $sku = $metal.$cat.'-'.strtoupper(\Illuminate\Support\Str::random(5));
+        } while (Product::withTrashed()->where('sku', $sku)->exists());
+
+        $p = Product::create($attrs + ['sku' => $sku]);
+        $this->audit->log('product.created', $p, null, ['source' => 'quick_sale_new_item'] + $attrs);
+
+        return $p->load(['purity', 'taxRate']);
+    }
+
+    /** Cost per gram for a new (unstocked) item: entered cost rate, else today's buying rate, else 0. */
+    private function newItemCostRate(array $it, Product $product): string
+    {
+        if (isset($it['cost_rate']) && $it['cost_rate'] !== '' && $it['cost_rate'] !== null) {
+            return Dec::rate($it['cost_rate']);
+        }
+        $buy = $this->rates->resolve($product->purity, 'buy', $this->ctx->requireLocation());
+
+        return $buy ? Dec::rate($buy['rate_per_gram']) : '0';
     }
 
     /** Discount & rate-override requirements vs the user's limits. */
@@ -194,7 +301,7 @@ class SaleService
         $loc = $this->location();
         $customer = ! empty($input['customer_id']) ? Customer::findOrFail($input['customer_id']) : null;
         $intra = $this->isIntraState($customer, $loc);
-        $lines = $this->resolveLines($input['items'] ?? [], $intra, false);
+        $lines = $this->resolveLines($input['items'] ?? [], $intra, false, ($input['sale_type'] ?? 'standard') === 'quick');
 
         $exchangeCredit = '0';
         $exchangePreview = [];
@@ -206,17 +313,20 @@ class SaleService
         foreach ($input['exchange_ids'] ?? [] as $exId) {
             $exchangeCredit = Dec::add($exchangeCredit, $this->exchange->availableCredit(ExchangeTransaction::findOrFail($exId)));
         }
-        $totals = $this->engine->invoice(array_column($lines, 'calc'), [
-            'rounding_step' => $this->settings()['rounding_step'] ?? '1',
-            'exchange_credit' => $exchangeCredit,
-            'advance_applied' => $input['advance_applied'] ?? '0',
-        ]);
+        $chits = [];
+        if (! empty($input['chit_ids'])) {
+            if (! $customer) {
+                throw ValidationException::withMessages(['chit_ids' => 'Select the customer to redeem their chit.']);
+            }
+            $chits = $this->chits->lockForSale($input['chit_ids'], $customer, false);
+        }
+        [$totals, $chits] = $this->totalsWithChits($lines, $this->settings(), $exchangeCredit, $input['advance_applied'] ?? '0', $chits);
         $paid = ! empty($input['payments']) ? $this->payments->validateTenders($input['payments']) : '0.00';
 
         // Pool availability warnings (no locks in preview).
         $warnings = [];
         foreach ($lines as $l) {
-            if (! $l['tag']) {
+            if (! $l['tag'] && ! $l['new_item']) {
                 $pool = StockPool::where('location_id', $loc->id)->where('product_id', $l['product']->id)->first();
                 if (! $pool || Dec::lt($pool->net_weight, $l['calc']['net_weight'])) {
                     $warnings[] = "Only ".($pool?->net_weight ?? '0')." g of {$l['product']->name} in stock.";
@@ -227,11 +337,12 @@ class SaleService
         return [
             'intra_state' => $intra,
             'lines' => array_map(fn ($l) => $l['calc'] + [
-                'item_name' => $l['item_name'], 'product_id' => $l['product']->id, 'product_tag_id' => $l['tag']?->id,
+                'item_name' => $l['item_name'], 'product_id' => $l['product']->id, 'new_item' => (bool) $l['new_item'], 'product_tag_id' => $l['tag']?->id,
                 'purity_label' => $l['product']->purity->label, 'system_rate' => $l['system_rate'], 'rate_overridden' => $l['rate_overridden'],
                 'metal_rate_id' => $l['rate']['metal_rate_id'], 'rate_source' => $l['rate']['source'],
             ], $lines),
             'exchange_items' => $exchangePreview,
+            'chits' => $this->chitSummary($chits),
             'totals' => $totals,
             'paid' => $paid,
             'balance' => Dec::money(Dec::sub(Dec::max($totals['net_payable'], '0'), $paid)),
@@ -299,7 +410,7 @@ class SaleService
             $intra = $this->isIntraState($customer, $loc);
 
             // 1. Lines with stock locks.
-            $lines = $this->resolveLines($input['items'] ?? [], $intra, true);
+            $lines = $this->resolveLines($input['items'] ?? [], $intra, true, ($input['sale_type'] ?? 'standard') === 'quick');
             if (! $lines) {
                 throw ValidationException::withMessages(['items' => 'Add at least one item.']);
             }
@@ -343,17 +454,14 @@ class SaleService
                 $exchangeCredit = Dec::add($exchangeCredit, $this->exchange->availableCredit($ex));
             }
 
-            // 5. Totals.
+            // 5. Chit memberships (locked) + totals.
+            $chits = ! empty($input['chit_ids']) ? $this->chits->lockForSale($input['chit_ids'], $customer, true) : [];
             $advance = Dec::money($input['advance_applied'] ?? '0');
-            $totals = $this->engine->invoice(array_column($lines, 'calc'), [
-                'rounding_step' => $settings['rounding_step'] ?? '1',
-                'exchange_credit' => $exchangeCredit,
-                'advance_applied' => $advance,
-            ]);
+            [$totals, $chits] = $this->totalsWithChits($lines, $settings, $exchangeCredit, $advance, $chits);
             if (Dec::gt($advance, '0') && $customer->is_walk_in) {
                 throw ValidationException::withMessages(['advance_applied' => 'Select the customer to use their advance.']);
             }
-            if (Dec::gt($advance, Dec::max(Dec::sub($totals['invoice_total'], $exchangeCredit), '0'))) {
+            if (Dec::gt($advance, Dec::max(Dec::sub(Dec::sub($totals['invoice_total'], $exchangeCredit), $totals['chit_applied']), '0'))) {
                 throw ValidationException::withMessages(['advance_applied' => 'Advance used cannot exceed the amount payable.']);
             }
 
@@ -407,12 +515,18 @@ class SaleService
                 'excess_settlement' => Dec::gt($excess, '0') ? $input['excess_settlement'] : null,
                 'finalized_at' => now(),
                 'rate_snapshot' => collect($lines)->map(fn ($l) => $l['rate'])->unique('metal_rate_id')->values()->all(),
-                'calc_snapshot' => ['totals' => $totals, 'approvals' => $needs, 'engine' => 'v1'],
+                'calc_snapshot' => ['totals' => $totals, 'approvals' => $needs, 'chits' => $this->chitSummary($chits), 'engine' => 'v1'],
             ]))->save();
 
             // 8. Items + stock out (COGS from actual cost).
-            $cogs = $this->storeItems($sale, $lines, true);
+            $newStockCost = '0';
+            $cogs = $this->storeItems($sale, $lines, true, $newStockCost);
             $sale->forceFill(['cogs_amount' => $cogs])->save();
+            if (Dec::gt($newStockCost, '0')) {
+                // Items sold without a stock entry: their cost comes into stock as opening stock first.
+                $this->journal->post("Stock brought in for {$sale->invoice_number} (Quick Sale, not in stock)", 'sale', $sale->id,
+                    [['1200', $newStockCost, '0', 'Opening stock (sold via Quick Sale)'], ['3000', '0', $newStockCost]]);
+            }
 
             // 9. Customer ledger, exchange application, advances, payments.
             $this->ledger->customer($customer->id, 'sale', $sale->invoice_total, '0', 'sale', $sale->id, "Invoice {$sale->invoice_number}");
@@ -427,6 +541,9 @@ class SaleService
             if (Dec::gt($advance, '0')) {
                 $this->ledger->customerAdvance($customer->id, Dec::neg($advance), 'sale', $sale->id, "Advance used on {$sale->invoice_number}");
                 $this->ledger->customer($customer->id, 'advance_applied', '0', $advance, 'sale', $sale->id, 'Advance adjusted');
+            }
+            foreach ($chits as $c) {
+                $this->chits->redeem($c, $sale);
             }
             $paymentRows = [];
             foreach ($tenders as $t) {
@@ -475,13 +592,13 @@ class SaleService
             'discount_amount' => $t['discount_amount'], 'taxable_amount' => $t['taxable_amount'],
             'cgst_amount' => $t['cgst_amount'], 'sgst_amount' => $t['sgst_amount'], 'igst_amount' => $t['igst_amount'],
             'tax_amount' => $t['tax_amount'], 'round_off' => $t['round_off'], 'invoice_total' => $t['invoice_total'],
-            'exchange_credit' => $t['exchange_credit'], 'advance_applied' => $t['advance_applied'],
+            'exchange_credit' => $t['exchange_credit'], 'advance_applied' => $t['advance_applied'], 'chit_applied' => $t['chit_applied'] ?? '0',
             'net_payable' => Dec::max($t['net_payable'], '0'),
         ];
     }
 
     /** Persist items; when $stock = true deduct inventory and return total COGS. */
-    private function storeItems(Sale $sale, array $lines, bool $stock): string
+    private function storeItems(Sale $sale, array $lines, bool $stock, string &$newStockCost = '0'): string
     {
         $cogs = '0';
         foreach ($lines as $n => $l) {
@@ -491,6 +608,13 @@ class SaleService
             $cost = '0';
             $poolId = null;
             if ($stock) {
+                if ($l['new_item']) {
+                    // Not in stock: bring the weight in (opening, at cost) and sell it in the same bill.
+                    $w = ['quantity' => $c['quantity'], 'gross_weight' => $c['gross_weight'], 'net_weight' => $c['net_weight'], 'fine_weight' => $c['fine_weight']];
+                    $inCost = Dec::money(Dec::mul($c['net_weight'], $l['new_item']['cost_rate']));
+                    $this->inventory->addToPool($p, (int) $sale->location_id, $w, $inCost, 'opening', $ref + ['notes' => 'Quick Sale item not in stock']);
+                    $newStockCost = Dec::money(Dec::add($newStockCost, $inCost));
+                }
                 if ($l['tag']) {
                     $cost = $l['tag']->cost_amount;
                     $this->inventory->tagOut($l['tag'], 'sold', 'sale_out', $ref);
@@ -639,6 +763,8 @@ class SaleService
                 $lines[] = ['2100', '0', $creditBack, 'Credit to customer advance'];
             }
             $this->journal->post("Cancellation {$sale->invoice_number}", 'sale_cancel', $sale->id, $lines, (int) $sale->location_id);
+            // Chit memberships redeemed on this bill go back to the customer (separate balanced entry).
+            $this->chits->reverseRedemption($sale);
 
             $sale->forceFill(['status' => 'cancelled', 'cancelled_by' => $actor->id, 'cancelled_at' => now(), 'cancel_reason' => $reason, 'balance_due' => '0'])->save();
             $this->audit->log('sale.cancelled', $sale, ['status' => 'finalized'], ['status' => 'cancelled'], $reason);

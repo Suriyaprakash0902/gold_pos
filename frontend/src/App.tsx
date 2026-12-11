@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AppShell from './components/layout/AppShell';
 import { Skeleton } from './components/ui';
 import { ApiError, get } from './lib/api';
-import { useCan, useSession, type Me } from './store/session';
+import { applyTheme } from './lib/theme';
+import { appUrl } from './lib/base';
+import { useCan, useCurrentLocation, useSession, type Me } from './store/session';
 
 const L = (f: () => Promise<{ default: React.ComponentType }>) => lazy(f);
 const Login = L(() => import('./pages/Login'));
@@ -16,6 +18,7 @@ const SaleDetail = L(() => import('./pages/SaleDetail'));
 const InvoicePrint = L(() => import('./pages/InvoicePrint'));
 const Approvals = L(() => import('./pages/Approvals'));
 const Exchange = L(() => import('./pages/Exchange'));
+const Chits = L(() => import('./pages/Chits'));
 const Products = L(() => import('./pages/Products'));
 const Inventory = L(() => import('./pages/Inventory'));
 const Transfers = L(() => import('./pages/Transfers'));
@@ -56,12 +59,16 @@ function Authed() {
     retry: false,
     staleTime: 60_000,
   });
+  // Theme follows the current location (set by the platform super admin).
+  const current = useCurrentLocation();
+  const themeColor = current?.theme_color;
+  useEffect(() => { if (me.data?.tenant) applyTheme(themeColor); }, [themeColor, me.data?.tenant]);
   if (me.isLoading) return <Loading />;
   if (me.error) {
     const e = me.error as ApiError;
     if (e.code === 'support_session_required') return <Navigate to="/platform" replace />;
     if (e.status === 401 || e.status === 419) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
-    return <div className="p-10 text-center"><div className="text-lg font-semibold text-red-700">{e.message}</div><a className="mt-2 inline-block text-sm text-emerald-700 underline" href="/login">Back to sign in</a></div>;
+    return <div className="p-10 text-center"><div className="text-lg font-semibold text-red-700">{e.message}</div><a className="mt-2 inline-block text-sm text-emerald-700 underline" href={appUrl('/login')}>Back to sign in</a></div>;
   }
   if (me.data?.user.is_super_admin && !me.data.tenant) return <Navigate to="/platform" replace />;
 
@@ -76,6 +83,7 @@ function Authed() {
         <Route path="sales/:id" element={<Guard perms={['sales.view', 'sales.create']}><SaleDetail /></Guard>} />
         <Route path="approvals" element={<Approvals />} />
         <Route path="exchange" element={<Guard perms={['exchange.view', 'exchange.create']}><Exchange /></Guard>} />
+        <Route path="chits" element={<Guard perms={['chit.view']}><Chits /></Guard>} />
         <Route path="products" element={<Guard perms={['products.view']}><Products /></Guard>} />
         <Route path="inventory" element={<Guard perms={['inventory.view']}><Inventory /></Guard>} />
         <Route path="transfers" element={<Guard perms={['inventory.transfer', 'inventory.view']}><Transfers /></Guard>} />

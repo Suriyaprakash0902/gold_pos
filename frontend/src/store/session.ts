@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-export type Location = { id: number; name: string; code: string; city?: string; state_code?: string; gstin?: string; invoice_prefix?: string; address?: string; phone?: string };
+export type Location = { id: number; name: string; code: string; city?: string; state_code?: string; gstin?: string; invoice_prefix?: string; address?: string; phone?: string; theme_color?: string | null };
 export type Me = {
   user: { id: number; name: string; email: string; is_super_admin: boolean; mfa_enabled: boolean };
   tenant?: { id: number; name: string; code: string; legal_name?: string; gstin?: string; logo_path?: string; address?: string; phone?: string; settings: Settings };

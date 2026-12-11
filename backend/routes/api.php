@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\Platform\PlatformController as P;
 use App\Http\Controllers\Api\V1\AdminController as Adm;
 use App\Http\Controllers\Api\V1\ApprovalController as Apr;
 use App\Http\Controllers\Api\V1\AuthController as Auth;
+use App\Http\Controllers\Api\V1\ChitController as Chit;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\ExchangeController as Ex;
 use App\Http\Controllers\Api\V1\FinanceController as Fin;
@@ -105,6 +106,17 @@ Route::prefix('v1')->group(function () {
             Route::post('exchanges/{exchange}/settle', [Ex::class, 'settle']);
             Route::get('old-metal', [Ex::class, 'batches']);
             Route::post('old-metal/{batch}/status', [Ex::class, 'transitionBatch']);
+
+            // chit / savings schemes
+            Route::get('chit-schemes', [Chit::class, 'schemes']);
+            Route::post('chit-schemes', [Chit::class, 'saveScheme']);
+            Route::put('chit-schemes/{id}', [Chit::class, 'saveScheme'])->whereNumber('id');
+            Route::get('chits/summary', [Chit::class, 'summary']);
+            Route::get('chits', [Chit::class, 'index']);
+            Route::post('chits', [Chit::class, 'enroll']);
+            Route::get('chits/{chit}', [Chit::class, 'show'])->whereNumber('chit');
+            Route::post('chits/{chit}/collect', [Chit::class, 'collect'])->whereNumber('chit');
+            Route::post('chits/{chit}/close', [Chit::class, 'close'])->whereNumber('chit');
 
             // purchases
             Route::post('purchases/preview', [Pur::class, 'preview']);
@@ -217,6 +229,7 @@ Route::prefix('platform/v1')->middleware(['auth:sanctum', 'throttle:api', Ensure
     Route::put('tenants/{tenant}', [P::class, 'updateTenant']);
     Route::post('tenants/{tenant}/status', [P::class, 'setTenantStatus']);
     Route::post('tenants/{tenant}/locations', [P::class, 'addLocation']);
+    Route::put('tenants/{tenant}/locations/{location}/theme', [P::class, 'setLocationTheme'])->whereNumber('location');
     Route::post('tenants/{tenant}/subscriptions', [P::class, 'renewSubscription']);
     Route::post('tenants/{tenant}/support', [P::class, 'startSupport']);
     Route::post('support/{session}/end', [P::class, 'endSupport']);

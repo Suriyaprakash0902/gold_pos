@@ -3,9 +3,10 @@ import { Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button, Card, Dialog, Field, Input, PageHeader, StatusBadge, Toggle } from '@/components/ui';
+import { ThemeDot } from '@/components/ThemePicker';
 import { errMsg, get, post, put } from '@/lib/api';
 
-type L = { id?: number; name: string; code: string; invoice_prefix: string; address?: string; city?: string; state?: string; state_code?: string; pincode?: string; phone?: string; gstin?: string; is_active: boolean };
+type L = { id?: number; name: string; code: string; invoice_prefix: string; address?: string; city?: string; state?: string; state_code?: string; pincode?: string; phone?: string; gstin?: string; theme_color?: string | null; is_active: boolean };
 
 export default function Locations() {
   const qc = useQueryClient();
@@ -22,6 +23,7 @@ export default function Locations() {
           <Card key={l.id} title={<span className="flex items-center gap-2">{l.name}<StatusBadge status={l.is_active ? 'active' : 'inactive'} /></span>} actions={<Button size="xs" variant="ghost" onClick={() => setE(l)} icon={<Pencil className="size-3.5" />}>Edit</Button>}>
             <div className="text-sm text-slate-600">{l.address} {l.city} {l.pincode}</div>
             <div className="mt-1 text-xs text-slate-500">Code {l.code} · Invoice prefix <b>{l.invoice_prefix}</b> · GSTIN {l.gstin ?? '—'} · State {l.state_code ?? '—'}</div>
+            <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500"><ThemeDot color={l.theme_color} />Theme {l.theme_color ?? 'default'} <span className="text-slate-400">(set by platform admin)</span></div>
           </Card>
         ))}
       </div>

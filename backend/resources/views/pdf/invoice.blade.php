@@ -99,6 +99,7 @@
             <tr><td>Round off</td><td class="r">{{ $m($s['round_off']) }}</td></tr>
             <tr class="grand"><td>{{ $L('Invoice total', 'மொத்தம்') }}</td><td class="r">₹ {{ $m($s['invoice_total']) }}</td></tr>
             @if((float)$s['exchange_credit'] > 0)<tr><td>Less: old jewellery credit</td><td class="r">- {{ $m(min((float)$s['exchange_credit'], (float)$s['invoice_total'])) }}</td></tr>@endif
+            @if((float)($s['chit_applied'] ?? 0) > 0)<tr><td>Less: chit scheme redeemed</td><td class="r">- {{ $m($s['chit_applied']) }}</td></tr>@endif
             @if((float)$s['advance_applied'] > 0)<tr><td>Less: advance adjusted</td><td class="r">- {{ $m($s['advance_applied']) }}</td></tr>@endif
             <tr class="b"><td>{{ $L('Net payable', 'செலுத்த வேண்டியது') }}</td><td class="r">₹ {{ $m($s['net_payable']) }}</td></tr>
             <tr><td>Paid</td><td class="r">{{ $m($s['paid_amount']) }}</td></tr>

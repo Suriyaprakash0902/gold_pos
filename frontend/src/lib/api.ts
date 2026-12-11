@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { toast } from 'sonner';
 import { useSession } from '@/store/session';
+import { API_ROOT, appUrl } from '@/lib/base';
 
 export type Paged<T> = { data: T[]; meta: { current_page: number; last_page: number; per_page: number; total: number } };
 
@@ -17,7 +18,7 @@ export class ApiError extends Error {
 }
 
 export const http = axios.create({
-  baseURL: '/api/v1',
+  baseURL: `${API_ROOT}/api/v1`,
   withCredentials: true,
   withXSRFToken: true,
   xsrfCookieName: 'XSRF-TOKEN',
@@ -41,18 +42,18 @@ http.interceptors.response.use(
     const message = body?.message || (status === 0 ? 'Network error – check your connection.' : 'Request failed.');
     if (status === 401) {
       useSession.getState().reset();
-      if (!location.pathname.startsWith('/login')) location.href = '/login';
+      if (!location.pathname.startsWith(appUrl('/login'))) location.href = appUrl('/login');
     }
     if (status === 419) {
       toast.error('Session expired. Please sign in again.');
       useSession.getState().reset();
-      location.href = '/login';
+      location.href = appUrl('/login');
     }
     return Promise.reject(new ApiError(message, status, body?.code, body?.errors));
   },
 );
 
-export const csrf = () => axios.get('/sanctum/csrf-cookie', { withCredentials: true });
+export const csrf = () => axios.get(`${API_ROOT}/sanctum/csrf-cookie`, { withCredentials: true });
 
 export const newIdemKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 

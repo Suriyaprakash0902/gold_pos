@@ -17,7 +17,7 @@ class NumberService
     private const CODES = [
         'sale' => '', 'quotation' => 'QT', 'purchase' => 'PU', 'exchange' => 'EX', 'credit_note' => 'CN',
         'purchase_return' => 'PR', 'transfer' => 'TR', 'adjustment' => 'ADJ', 'count' => 'SC', 'payment' => 'RC',
-        'expense' => 'EXP', 'old_metal' => 'OM',
+        'expense' => 'EXP', 'old_metal' => 'OM', 'chit' => 'CH', 'chit_receipt' => 'CR',
     ];
 
     public function __construct(private TenantContext $ctx) {}

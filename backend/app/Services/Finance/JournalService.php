@@ -25,6 +25,7 @@ class JournalService
         '1400' => ['Supplier Advances', 'asset'],
         '2000' => ['Accounts Payable (Suppliers)', 'liability'],
         '2100' => ['Customer Advances & Credit Notes', 'liability'],
+        '2150' => ['Chit Scheme Deposits', 'liability'],
         '2201' => ['CGST Output', 'liability'],
         '2202' => ['SGST Output', 'liability'],
         '2203' => ['IGST Output', 'liability'],
@@ -33,10 +34,12 @@ class JournalService
         '4100' => ['Sales Returns', 'income'],
         '4900' => ['Round Off', 'income'],
         '4910' => ['Stock Adjustment Gain', 'income'],
+        '4920' => ['Chit Closure Charges', 'income'],
         '5000' => ['Cost of Goods Sold', 'expense'],
         '5100' => ['Stock Loss / Damage', 'expense'],
         '6000' => ['Operating Expenses', 'expense'],
         '6100' => ['Cash Short / Excess', 'expense'],
+        '6200' => ['Chit Scheme Bonus', 'expense'],
     ];
 
     public const METHOD_ACCOUNT = ['cash' => '1000', 'bank' => '1010', 'cheque' => '1010', 'card' => '1020', 'upi' => '1020', 'advance' => '2100', 'exchange' => '1210', 'credit' => '1100'];

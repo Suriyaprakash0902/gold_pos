@@ -90,7 +90,8 @@ export default function InvoicePrint() {
             {[['Taxable value', s.taxable_amount], ...(Number(s.igst_amount) ? [['IGST', s.igst_amount]] : [['CGST', s.cgst_amount], ['SGST', s.sgst_amount]]), ['Round off', s.round_off]].map(([k, v]) => <tr key={k}><td>{k}</td><td className="text-right">{money(v)}</td></tr>)}
             <tr className="border-t border-slate-500 text-sm font-bold"><td>{L('Invoice total', 'மொத்தம்')}</td><td className="text-right">{money(s.invoice_total)}</td></tr>
             {Number(s.exchange_credit) > 0 && <tr><td>Less old gold</td><td className="text-right">−{money(Math.min(Number(s.exchange_credit), Number(s.invoice_total)))}</td></tr>}
-            {Number(s.advance_applied) > 0 && <tr><td>Less advance</td><td className="text-right">−{money(s.advance_applied)}</td></tr>}
+            {Number(s.chit_applied) > 0 && <tr><td>Less chit scheme</td><td className="text-right">−{money(s.chit_applied)}</td></tr>}
+            {Number(s.advance_applied) > 0 &&<tr><td>Less advance</td><td className="text-right">−{money(s.advance_applied)}</td></tr>}
             <tr className="font-semibold"><td>{L('Net payable', 'செலுத்த வேண்டியது')}</td><td className="text-right">{money(s.net_payable)}</td></tr>
             <tr><td>Paid</td><td className="text-right">{money(s.paid_amount)}</td></tr>
             <tr className="font-semibold"><td>Balance due</td><td className="text-right">{money(s.balance_due)}</td></tr>

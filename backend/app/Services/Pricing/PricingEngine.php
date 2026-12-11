@@ -210,7 +210,7 @@ class PricingEngine
      * Invoice totals + settlement.
      *
      * @param  array  $lines  output of line()
-     * @param  array  $opts  rounding_step, exchange_credit, advance_applied
+     * @param  array  $opts  rounding_step, exchange_credit, chit_applied, advance_applied
      */
     public function invoice(array $lines, array $opts = []): array
     {
@@ -225,7 +225,9 @@ class PricingEngine
         $advance = Dec::money($opts['advance_applied'] ?? '0');
         $this->assertNonNeg($exchange, 'exchange_credit');
         $this->assertNonNeg($advance, 'advance_applied');
-        $net = Dec::money(Dec::sub(Dec::sub($rounded, $exchange), $advance));
+        $chit = Dec::money($opts['chit_applied'] ?? '0');
+        $this->assertNonNeg($chit, 'chit_applied');
+        $net = Dec::money(Dec::sub(Dec::sub(Dec::sub($rounded, $exchange), $chit), $advance));
 
         return [
             'item_count' => count($lines),
@@ -249,6 +251,7 @@ class PricingEngine
             'invoice_total' => $rounded,
             'exchange_credit' => $exchange,
             'advance_applied' => $advance,
+            'chit_applied' => $chit,
             // Positive: customer pays. Negative: business owes customer (excess exchange credit).
             'net_payable' => $net,
             'excess_credit' => Dec::isNeg($net) ? Dec::money(Dec::abs($net)) : '0.00',

@@ -118,7 +118,7 @@ class AuthController extends ApiController
             return $this->ok(['user' => $user->only(['id', 'name', 'email', 'is_super_admin', 'mfa_enabled'])]);
         }
         $tenant = Tenant::find($ctx->tenantId());
-        $locations = BusinessLocation::assigned()->orderBy('name')->get(['id', 'name', 'code', 'city', 'state_code', 'gstin', 'invoice_prefix', 'address', 'phone']);
+        $locations = BusinessLocation::assigned()->orderBy('name')->get(['id', 'name', 'code', 'city', 'state_code', 'gstin', 'invoice_prefix', 'address', 'phone', 'theme_color']);
         $sub = Subscription::with('plan:id,name,code')->orderByDesc('ends_on')->first();
 
         return $this->ok([

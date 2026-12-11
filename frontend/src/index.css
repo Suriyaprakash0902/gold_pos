@@ -12,9 +12,19 @@
   --color-gold-600: #a37b1f;
   --color-gold-700: #7d5c1a;
 
-  --color-emerald-600: #0f7a4a;
-  --color-emerald-700: #0b6139;
-  --color-emerald-800: #0a4d2f;
+  /* Brand palette: every emerald-* shade derives from --brand, which is set per
+     business location by the platform super admin (see src/lib/theme.ts). */
+  --color-emerald-50: color-mix(in srgb, var(--brand) 7%, white);
+  --color-emerald-100: color-mix(in srgb, var(--brand) 15%, white);
+  --color-emerald-200: color-mix(in srgb, var(--brand) 30%, white);
+  --color-emerald-300: color-mix(in srgb, var(--brand) 50%, white);
+  --color-emerald-400: color-mix(in srgb, var(--brand) 70%, white);
+  --color-emerald-500: color-mix(in srgb, var(--brand) 86%, white);
+  --color-emerald-600: var(--brand);
+  --color-emerald-700: color-mix(in srgb, var(--brand) 80%, black);
+  --color-emerald-800: color-mix(in srgb, var(--brand) 64%, black);
+  --color-emerald-900: color-mix(in srgb, var(--brand) 48%, black);
+  --color-emerald-950: color-mix(in srgb, var(--brand) 32%, black);
 
   --color-silver-100: #eef1f4;
   --color-silver-400: #9aa5b1;
@@ -23,6 +33,7 @@
 
 :root {
   color-scheme: light;
+  --brand: #0f7a4a;
 }
 
 html, body, #root { height: 100%; }
@@ -35,14 +46,24 @@ body {
 
 .num { font-variant-numeric: tabular-nums; }
 
-/* Inputs share one look */
-.input {
-  @apply w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none transition
-    focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 disabled:bg-slate-100 disabled:text-slate-500;
+/* Slim, unobtrusive scrollbar (sidebar, dropdowns) */
+.scroll-thin { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.18) transparent; }
+.bg-white .scroll-thin, .scroll-thin.bg-white { scrollbar-color: rgb(15 23 42 / 0.18) transparent; }
+.scroll-thin::-webkit-scrollbar { width: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { border-radius: 9999px; background: rgb(255 255 255 / 0.18); }
+.bg-white .scroll-thin::-webkit-scrollbar-thumb { background: rgb(15 23 42 / 0.18); }
+
+/* Inputs share one look. In the components layer so utilities on the element
+   (pr-8 for a suffix, w-auto, h-8, py-0 …) can override these defaults. */
+@layer components {
+  .input {
+    @apply w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none transition
+      placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 disabled:bg-slate-100 disabled:text-slate-500;
+  }
+  .input[aria-invalid="true"] { @apply border-red-500 focus:ring-red-500/20; }
+  .label { @apply mb-1 block text-xs font-medium text-slate-600; }
+  .card { @apply rounded-lg border border-slate-200 bg-white; }
 }
-.input[aria-invalid="true"] { @apply border-red-500 focus:ring-red-500/20; }
-.label { @apply mb-1 block text-xs font-medium text-slate-600; }
-.card { @apply rounded-lg border border-slate-200 bg-white; }
 
 @media print {
   body { background: #fff; }

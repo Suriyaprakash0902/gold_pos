@@ -36,6 +36,11 @@ return [
             'transfer' => 'Create transfers', 'approve_transfer' => 'Approve transfers',
             'stock_count' => 'Physical stock count', 'old_metal' => 'Manage old metal (melting / refining)',
         ]],
+        'chit' => ['label' => 'Chit / Savings Schemes', 'actions' => [
+            'view' => 'View chit members & passbooks', 'enroll' => 'Enrol customers in a scheme',
+            'collect' => 'Collect monthly instalments', 'manage' => 'Create / edit scheme plans',
+            'close' => 'Close membership & refund',
+        ]],
         'customers' => ['label' => 'Customers', 'actions' => ['view' => 'View customers', 'manage' => 'Create / edit customers', 'view_sensitive' => 'View full mobile / ID details']],
         'suppliers' => ['label' => 'Suppliers', 'actions' => ['view' => 'View suppliers', 'manage' => 'Create / edit suppliers']],
         'payments' => ['label' => 'Payments', 'actions' => ['view' => 'View payments', 'collect' => 'Collect payments', 'refund' => 'Refund / payout', 'supplier_pay' => 'Pay suppliers']],
@@ -61,16 +66,17 @@ return [
         'Branch Manager' => ['permissions' => [
             'dashboard.*', 'products.*', 'categories.*', 'purities.*', 'metal_rates.*', 'purchases.*', 'sales.*', 'exchange.*',
             'inventory.*', 'customers.*', 'suppliers.*', 'payments.*', 'cash_register.*', 'expenses.*', 'approvals.*',
-            'reports.*', 'users.manage', 'audit_logs.view',
+            'reports.*', 'users.manage', 'audit_logs.view', 'chit.*',
         ], 'max_discount_percent' => 10, 'max_rate_override_percent' => 3],
         'Cashier' => ['permissions' => [
             'dashboard.view', 'products.view', 'metal_rates.view', 'sales.view', 'sales.create', 'sales.quick_sale',
             'sales.discount', 'sales.print', 'exchange.view', 'exchange.create', 'inventory.view', 'customers.view',
             'customers.manage', 'payments.view', 'payments.collect', 'cash_register.use', 'approvals.view',
+            'chit.view', 'chit.enroll', 'chit.collect',
         ], 'max_discount_percent' => 2, 'max_rate_override_percent' => 0],
         'Sales Executive' => ['permissions' => [
             'dashboard.view', 'products.view', 'metal_rates.view', 'sales.view', 'sales.create', 'sales.quick_sale',
-            'sales.print', 'exchange.view', 'exchange.create', 'inventory.view', 'customers.view', 'customers.manage', 'approvals.view',
+            'sales.print', 'exchange.view', 'exchange.create', 'inventory.view', 'customers.view', 'customers.manage', 'approvals.view', 'chit.view', 'chit.enroll',
         ], 'max_discount_percent' => 1, 'max_rate_override_percent' => 0],
         'Inventory Manager' => ['permissions' => [
             'dashboard.view', 'products.*', 'categories.manage', 'purities.manage', 'metal_rates.view', 'inventory.*',
@@ -82,7 +88,7 @@ return [
         ], 'max_discount_percent' => 0, 'max_rate_override_percent' => 0],
         'Accountant' => ['permissions' => [
             'dashboard.view', 'sales.view', 'purchases.view', 'payments.*', 'expenses.*', 'customers.view', 'suppliers.view',
-            'cash_register.view_all', 'cash_register.approve', 'reports.*', 'approvals.view', 'products.view_cost',
+            'cash_register.view_all', 'cash_register.approve', 'reports.*', 'approvals.view', 'products.view_cost', 'chit.view', 'chit.collect',
         ], 'max_discount_percent' => 0, 'max_rate_override_percent' => 0],
         'Report Viewer' => ['permissions' => ['dashboard.view', 'reports.sales', 'reports.inventory', 'reports.purchases', 'reports.tax', 'reports.exchange'],
             'max_discount_percent' => 0, 'max_rate_override_percent' => 0],

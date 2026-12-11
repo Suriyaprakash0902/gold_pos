@@ -1,15 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { Building2, Eye, LogOut, Plus, Scale, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { ThemeDot, ThemePicker } from '@/components/ThemePicker';
+import { applyTheme } from '@/lib/theme';
+import { API_ROOT, appUrl } from '@/lib/base';
 import { Badge, Button, Card, Dialog, Empty, Field, Input, NumInput, PageHeader, Select, Skeleton, Stat, StatusBadge, Tabs, Textarea } from '@/components/ui';
 import { ApiError, post as tenantPost } from '@/lib/api';
 import { dateTime, money, moneyShort } from '@/lib/format';
 import { useSession } from '@/store/session';
 
-const pf = axios.create({ baseURL: '/api/platform/v1', withCredentials: true, withXSRFToken: true, headers: { Accept: 'application/json' } });
+const pf = axios.create({ baseURL: `${API_ROOT}/api/platform/v1`, withCredentials: true, withXSRFToken: true, headers: { Accept: 'application/json' } });
 pf.interceptors.response.use((r) => r, (e) => Promise.reject(new ApiError(e.response?.data?.message ?? 'Request failed', e.response?.status ?? 0, e.response?.data?.code, e.response?.data?.errors)));
 const pget = <T,>(u: string, params?: object) => pf.get<T>(u, { params }).then((r) => r.data);
 const ppost = <T,>(u: string, b?: object) => pf.post<T>(u, b).then((r) => r.data);
@@ -24,6 +27,8 @@ type Plan = { id: number; code: string; name: string; price_monthly: string; pri
 export default function Platform() {
   const [tab, setTab] = useState('dashboard');
   const nav = useNavigate();
+  // Platform console always uses the default theme; business themes apply inside the business app.
+  useEffect(() => applyTheme(null, false), []);
   const dash = useQuery({ queryKey: ['pf-dash'], queryFn: () => pget<{ data: Dash }>('/dashboard').then((r) => r.data), retry: false });
   const err = dash.error as ApiError | null;
   if (err?.status === 401) { nav('/login'); return null; }
@@ -33,7 +38,7 @@ export default function Platform() {
     <div className="min-h-full">
       <header className="flex h-14 items-center gap-3 bg-emerald-900 px-5 text-white">
         <Scale className="size-5 text-gold-400" /><span className="font-semibold">Swarna POS · Platform</span><Badge tone="gold">Super Admin</Badge><div className="flex-1" />
-        <button className="flex items-center gap-1 text-sm text-emerald-100 hover:text-white" onClick={async () => { await tenantPost('/auth/logout').catch(() => null); location.href = '/login'; }}><LogOut className="size-4" />Sign out</button>
+        <button className="flex items-center gap-1 text-sm text-emerald-100 hover:text-white" onClick={async () => { await tenantPost('/auth/logout').catch(() => null); location.href = appUrl('/login'); }}><LogOut className="size-4" />Sign out</button>
       </header>
       <div className="mx-auto max-w-7xl p-4 lg:p-6">
         <Tabs value={tab} onValueChange={setTab} tabs={[{ value: 'dashboard', label: 'Overview' }, { value: 'tenants', label: 'Businesses' }, { value: 'plans', label: 'Plans' }, { value: 'activity', label: 'Security & activity' }]} />
@@ -116,7 +121,7 @@ function Tenants() {
 
 function CreateTenant({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const plans = useQuery({ queryKey: ['pf-plans'], queryFn: () => pget<{ data: Plan[] }>('/plans').then((r) => r.data), enabled: open });
-  const [f, setF] = useState({ name: '', code: '', gstin: '', phone: '', email: '', plan_id: '', ends_on: '', location: { name: 'Main Showroom', code: 'MAIN', invoice_prefix: '', state_code: '33', city: '' }, admin: { name: '', email: '', password: '' } });
+  const [f, setF] = useState({ name: '', code: '', gstin: '', phone: '', email: '', plan_id: '', ends_on: '', location: { name: 'Main Showroom', code: 'MAIN', invoice_prefix: '', state_code: '33', city: '', theme_color: null as string | null }, admin: { name: '', email: '', password: '' } });
   const m = useMutation({ mutationFn: () => ppost('/tenants', { ...f, gstin: f.gstin || undefined }), onSuccess: () => { toast.success('Business created with default roles, metals, purities and categories'); onDone(); onClose(); }, onError: (e) => toast.error(msg(e)) });
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()} size="lg" title="Onboard a business" footer={<Button loading={m.isPending} onClick={() => m.mutate()}>Create business</Button>}>
@@ -131,6 +136,7 @@ function CreateTenant({ open, onClose, onDone }: { open: boolean; onClose: () =>
         <Field label="Name" required><Input value={f.location.name} onChange={(e) => setF({ ...f, location: { ...f.location, name: e.target.value } })} /></Field>
         <Field label="Invoice prefix" required><Input value={f.location.invoice_prefix} onChange={(e) => setF({ ...f, location: { ...f.location, invoice_prefix: e.target.value.toUpperCase() } })} /></Field>
         <Field label="State code"><Input value={f.location.state_code} onChange={(e) => setF({ ...f, location: { ...f.location, state_code: e.target.value } })} /></Field>
+        <div className="sm:col-span-3"><Field label="Theme colour" hint="The business admin and staff at this location see the app in this colour"><ThemePicker value={f.location.theme_color} onChange={(c) => setF({ ...f, location: { ...f.location, theme_color: c } })} /></Field></div>
         <div className="sm:col-span-3 mt-2 text-xs font-semibold uppercase text-slate-500">Business admin</div>
         <Field label="Name" required><Input value={f.admin.name} onChange={(e) => setF({ ...f, admin: { ...f.admin, name: e.target.value } })} /></Field>
         <Field label="Email" required><Input value={f.admin.email} onChange={(e) => setF({ ...f, admin: { ...f.admin, email: e.target.value } })} /></Field>
@@ -147,13 +153,16 @@ function TenantDetail({ t, onClose }: { t: Tenant | null; onClose: () => void })
   const [reason, setReason] = useState('');
   const [minutes, setMinutes] = useState('30');
   const [sub, setSub] = useState({ plan_id: '', starts_on: '', ends_on: '' });
-  const [loc, setLoc] = useState({ name: '', code: '', invoice_prefix: '', state_code: '' });
-  const d = useQuery({ queryKey: ['pf-tenant', t?.id], queryFn: () => pget<{ data: Tenant & { users: { id: number; name: string; email: string; status: string; last_login_at: string }[]; locations: { id: number; name: string; code: string }[] } }>(`/tenants/${t!.id}`).then((r) => r.data), enabled: !!t });
+  const [loc, setLoc] = useState({ name: '', code: '', invoice_prefix: '', state_code: '', theme_color: null as string | null });
+  const [themeFor, setThemeFor] = useState<number | null>(null);
+  const d = useQuery({ queryKey: ['pf-tenant', t?.id], queryFn: () => pget<{ data: Tenant & { users: { id: number; name: string; email: string; status: string; last_login_at: string }[]; locations: { id: number; name: string; code: string; theme_color: string | null }[] } }>(`/tenants/${t!.id}`).then((r) => r.data), enabled: !!t });
   const plans = useQuery({ queryKey: ['pf-plans'], queryFn: () => pget<{ data: Plan[] }>('/plans').then((r) => r.data), enabled: !!t });
   const done = (m: string) => () => { toast.success(m); qc.invalidateQueries({ queryKey: ['pf-tenants'] }); qc.invalidateQueries({ queryKey: ['pf-tenant'] }); };
   const status = useMutation({ mutationFn: (s: string) => ppost(`/tenants/${t!.id}/status`, { status: s, reason }), onSuccess: done('Status changed'), onError: (e) => toast.error(msg(e)) });
   const renew = useMutation({ mutationFn: () => ppost(`/tenants/${t!.id}/subscriptions`, sub), onSuccess: done('Subscription saved'), onError: (e) => toast.error(msg(e)) });
-  const addLoc = useMutation({ mutationFn: () => ppost(`/tenants/${t!.id}/locations`, loc), onSuccess: done('Location added'), onError: (e) => toast.error(msg(e)) });
+  const addLoc = useMutation({ mutationFn: () => ppost(`/tenants/${t!.id}/locations`, loc), onSuccess: () => { done('Location added')(); setLoc({ name: '', code: '', invoice_prefix: '', state_code: '', theme_color: null }); }, onError: (e) => toast.error(msg(e)) });
+  const setTheme = useMutation({ mutationFn: (v: { id: number; theme_color: string | null }) => pf.put(`/tenants/${t!.id}/locations/${v.id}/theme`, { theme_color: v.theme_color }),
+    onSuccess: done('Theme updated'), onError: (e) => toast.error(msg(e)) });
   const support = useMutation({ mutationFn: () => ppost<{ data: { id: number } }>(`/tenants/${t!.id}/support`, { reason, minutes: Number(minutes) }),
     onSuccess: (r) => { setSupport(r.data.id); qc.clear(); nav('/'); }, onError: (e) => toast.error(msg(e)) });
   return (
@@ -177,9 +186,16 @@ function TenantDetail({ t, onClose }: { t: Tenant | null; onClose: () => void })
           <Button size="sm" className="mt-2" loading={renew.isPending} onClick={() => renew.mutate()}>Save subscription</Button>
         </Card>
         <Card title={`Locations (${d.data?.locations?.length ?? 0})`}>
-          {d.data?.locations?.map((l) => <div key={l.id} className="text-sm">{l.name} <span className="text-xs text-slate-400">{l.code}</span></div>)}
+          {d.data?.locations?.map((l) => (
+            <div key={l.id} className="border-b border-slate-50 py-1 text-sm">
+              <div className="flex items-center gap-2"><ThemeDot color={l.theme_color} />{l.name} <span className="text-xs text-slate-400">{l.code}</span>
+                <button type="button" className="ml-auto text-xs text-emerald-700 hover:underline" onClick={() => setThemeFor(themeFor === l.id ? null : l.id)}>{themeFor === l.id ? 'Close' : 'Theme'}</button></div>
+              {themeFor === l.id && <div className="mt-1.5"><ThemePicker compact value={l.theme_color} onChange={(c) => setTheme.mutate({ id: l.id, theme_color: c })} /></div>}
+            </div>
+          ))}
           <div className="mt-2 grid grid-cols-4 gap-2"><Input placeholder="Name" value={loc.name} onChange={(e) => setLoc({ ...loc, name: e.target.value })} /><Input placeholder="Code" value={loc.code} onChange={(e) => setLoc({ ...loc, code: e.target.value })} />
             <Input placeholder="Prefix" value={loc.invoice_prefix} onChange={(e) => setLoc({ ...loc, invoice_prefix: e.target.value.toUpperCase() })} /><Button size="sm" loading={addLoc.isPending} onClick={() => addLoc.mutate()}>Add</Button></div>
+          <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">New location theme <ThemePicker compact value={loc.theme_color} onChange={(c) => setLoc({ ...loc, theme_color: c })} /></div>
         </Card>
         <Card title={`Users (${d.data?.users?.length ?? 0})`}>
           {d.data?.users?.map((u) => <div key={u.id} className="flex justify-between text-sm"><span>{u.name} <span className="text-xs text-slate-400">{u.email}</span></span><StatusBadge status={u.status} /></div>)}

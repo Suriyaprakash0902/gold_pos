@@ -5,7 +5,11 @@ import { BrowserRouter } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import App from './App';
 import { ApiError } from './lib/api';
+import { BASE } from './lib/base';
+import { applyCachedTheme } from './lib/theme';
 import './index.css';
+
+applyCachedTheme();
 
 const qc = new QueryClient({
   defaultOptions: {
@@ -21,7 +25,7 @@ const qc = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>
-      <BrowserRouter>
+      <BrowserRouter basename={BASE || '/'}>
         <App />
         <Toaster position="top-right" richColors closeButton duration={3500} />
       </BrowserRouter>

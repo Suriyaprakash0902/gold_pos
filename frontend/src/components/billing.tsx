@@ -3,6 +3,7 @@ import { AlertTriangle, Banknote, CheckCircle2, CreditCard, FileDown, Landmark, 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiError, download, errMsg, newIdemKey, post } from '@/lib/api';
+import { appUrl } from '@/lib/base';
 import { cn, grams, money } from '@/lib/format';
 import { useMasters } from '@/lib/hooks';
 import { useCan } from '@/store/session';
@@ -19,6 +20,7 @@ export type Preview = {
   intra_state: boolean;
   lines: (Record<string, string> & { item_name: string; purity_label: string; rate_overridden: boolean; system_rate: string; rate_source: string })[];
   exchange_items: Record<string, string>[];
+  chits?: { id: number; enrollment_number: string; value: string; bonus: string; applied: string; to_advance: string }[];
   totals: Totals;
   approvals: { discount_percent: string; discount_amount: string; discount_needs_approval: boolean; rate_override_percent: string; rate_override_needs_approval: boolean; limits: { max_discount_percent: string; max_rate_override_percent: string } };
   warnings: string[];
@@ -186,7 +188,9 @@ export function TotalsPanel({ p, loading }: { p?: Preview; loading?: boolean }) 
       {Number(t?.round_off) !== 0 && row('Round off', t?.round_off)}
       <div className="mt-1 flex justify-between border-t border-slate-200 pt-1 font-semibold"><span>Invoice total</span><span className="num">{money(t?.invoice_total ?? '0')}</span></div>
       {Number(t?.exchange_credit) > 0 && row('Less: old gold credit', `-${t?.exchange_credit}`, 'text-emerald-700')}
+      {Number(t?.chit_applied) > 0 && row('Less: chit scheme', `-${t?.chit_applied}`, 'text-emerald-700')}
       {Number(t?.advance_applied) > 0 && row('Less: advance', `-${t?.advance_applied}`, 'text-emerald-700')}
+      {Number(t?.chit_to_advance) > 0 && <div className="mt-1 rounded bg-emerald-50 px-2 py-1 text-xs text-emerald-800">Chit balance {money(t?.chit_to_advance)} will be kept as customer advance.</div>}
     </div>
   );
 }
@@ -244,6 +248,8 @@ export function useCheckout(endpoint: '/sales' | '/sales/quick', onDone: (sale: 
       keyRef.current = newIdemKey();
       qc.invalidateQueries({ queryKey: ['table'] });
       qc.invalidateQueries({ queryKey: ['search'] });
+      qc.invalidateQueries({ queryKey: ['pos-chits'] });
+      qc.invalidateQueries({ queryKey: ['chits'] });
       onDone(r.data);
     },
     onError: (e) => {
@@ -260,7 +266,7 @@ export function SaleSuccessDialog({ sale, onNew }: { sale: SaleResult | null; on
   const can = useCan();
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (sale) setTimeout(() => ref.current?.focus(), 50); }, [sale]);
-  const print = (format: string) => window.open(`/sales/${sale!.id}/print?format=${format}&auto=1`, '_blank', 'noopener');
+  const print = (format: string) => window.open(appUrl(`/sales/${sale!.id}/print?format=${format}&auto=1`), '_blank', 'noopener');
   return (
     <Dialog open={!!sale} onOpenChange={(o) => !o && onNew()} title="Bill saved" size="sm">
       {sale && (

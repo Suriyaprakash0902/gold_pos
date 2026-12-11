@@ -19,8 +19,8 @@ class EnsurePlatformAdmin
             return response()->json(['message' => 'Forbidden.'], 403);
         }
         $mfaRoutes = $request->is('api/platform/v1/mfa/*');
-        // Mandatory in production. Can be switched off ONLY outside production (local demo convenience).
-        $mfaRequired = app()->isProduction() || (bool) config('auth.platform_mfa_required', true);
+        // On by default. PLATFORM_MFA_REQUIRED=false switches it off (also in production — owner's choice).
+        $mfaRequired = (bool) config('auth.platform_mfa_required', true);
         if (! $mfaRequired) {
             $this->ctx->enablePlatform($user->id);
 

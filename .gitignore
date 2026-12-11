@@ -9,3 +9,6 @@ frontend/dist/
 docker/certs/
 *.log
 .cj.txt
+
+# Database exports (contain real data and password hashes)
+db_export/

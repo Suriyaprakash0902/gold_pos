@@ -21,6 +21,8 @@ use Illuminate\Validation\Rules\Password;
 /** Super-admin platform API. Runs with app.platform = on (cross-tenant RLS visibility) – read carefully. */
 class PlatformController extends ApiController
 {
+    private const HEX_COLOR = '/^#[0-9a-fA-F]{6}$/';
+
     public function __construct(private AuditService $audit, private TenantProvisioner $provisioner) {}
 
     public function dashboard(): JsonResponse
@@ -80,6 +82,7 @@ class PlatformController extends ApiController
             'location.name' => ['required', 'string', 'max:160'], 'location.code' => ['required', 'alpha_dash', 'max:20'],
             'location.invoice_prefix' => ['required', 'alpha_num', 'max:8'], 'location.state_code' => ['nullable', 'digits:2'],
             'location.address' => ['nullable', 'string', 'max:500'], 'location.city' => ['nullable', 'string', 'max:80'], 'location.gstin' => ['nullable', 'string', 'size:15'],
+            'location.theme_color' => ['nullable', 'regex:'.self::HEX_COLOR],
             'admin.name' => ['required', 'string', 'max:120'], 'admin.email' => ['required', 'email', 'unique:users,email'],
             'admin.password' => ['required', Password::min(10)->mixedCase()->numbers()],
             'plan_id' => ['required', 'exists:subscription_plans,id'], 'ends_on' => ['required', 'date', 'after:today'],
@@ -121,6 +124,7 @@ class PlatformController extends ApiController
     {
         $d = $r->validate(['name' => ['required', 'string', 'max:160'], 'code' => ['required', 'alpha_dash', 'max:20'], 'invoice_prefix' => ['required', 'alpha_num', 'max:8'],
             'state_code' => ['nullable', 'digits:2'], 'address' => ['nullable', 'string', 'max:500'], 'city' => ['nullable', 'string', 'max:80'],
+            'theme_color' => ['nullable', 'regex:'.self::HEX_COLOR],
             'admin_user_ids' => ['nullable', 'array'], 'admin_user_ids.*' => ['integer']]);
         $loc = $this->ctx()->runAs($tenant->id, function () use ($d, $tenant) {
             $sub = Subscription::with('plan')->orderByDesc('ends_on')->first();
@@ -143,6 +147,22 @@ class PlatformController extends ApiController
         $this->audit->log('platform.location_created', $loc, null, $d);
 
         return $this->ok($loc, 201);
+    }
+
+    /** Theme colour is platform-controlled: business admins inherit it and cannot change it. */
+    public function setLocationTheme(Request $r, Tenant $tenant, int $location): JsonResponse
+    {
+        $d = $r->validate(['theme_color' => ['nullable', 'regex:'.self::HEX_COLOR]]);
+        [$loc, $old] = $this->ctx()->runAs($tenant->id, function () use ($location, $d) {
+            $loc = \App\Models\BusinessLocation::findOrFail($location);
+            $old = $loc->theme_color;
+            $loc->forceFill(['theme_color' => $d['theme_color'] ?? null])->save();
+
+            return [$loc, $old];
+        });
+        $this->audit->log('platform.location_theme_changed', $loc, ['theme_color' => $old], ['theme_color' => $loc->theme_color]);
+
+        return $this->ok($loc);
     }
 
     // ---------------------------------------------------------------- plans & subscriptions

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, FileText, PauseCircle, RefreshCcw, ScanBarcode, ShoppingCart, Trash2, Wallet } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileText, PauseCircle, PiggyBank, RefreshCcw, ScanBarcode, ShoppingCart, Trash2, Wallet } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import { errMsg, get, post, type Paged } from '@/lib/api';
 import { cn, grams, money } from '@/lib/format';
 import { useHotkey } from '@/lib/hooks';
 import { useCan } from '@/store/session';
+import type { Member } from './Chits';
 
 type Ov = Partial<Record<'rate' | 'va_type' | 'va_value' | 'making_type' | 'making_value' | 'stone_charge' | 'discount_type' | 'discount_value' | 'discount_on', string>>;
 type Line = { key: string; product_tag_id?: number; product_id?: number; item_name: string; tag_number?: string; gross_weight?: string; stone_weight?: string; quantity?: string; ov: Ov };
@@ -35,6 +36,7 @@ export default function Pos() {
   const [exItems, setExItems] = useState<ExItem[]>([]);
   const [exIds, setExIds] = useState<number[]>([]);
   const [showEx, setShowEx] = useState(false);
+  const [chitIds, setChitIds] = useState<number[]>([]);
   const [advance, setAdvance] = useState('');
   const [tenders, setTenders] = useState<Tender[]>([]);
   const [credit, setCredit] = useState(false);
@@ -51,14 +53,22 @@ export default function Pos() {
     quantity: l.product_tag_id ? undefined : l.quantity || '1', ...Object.fromEntries(Object.entries(l.ov).filter(([, v]) => v !== '' && v !== undefined)),
   })), [lines]);
   const base = useMemo(() => ({
-    sale_type: 'standard', customer_id: customer?.id, items, exchange_items: exPayload(exItems), exchange_ids: exIds.length ? exIds : undefined, advance_applied: advance || undefined,
-  }), [customer, items, exItems, exIds, advance]);
+    sale_type: 'standard', customer_id: customer?.id, items, exchange_items: exPayload(exItems), exchange_ids: exIds.length ? exIds : undefined,
+    chit_ids: chitIds.length ? chitIds : undefined, advance_applied: advance || undefined,
+  }), [customer, items, exItems, exIds, chitIds, advance]);
   const approvedEx = useQuery({
     queryKey: ['approved-ex', customer?.id],
     queryFn: () => get<Paged<{ id: number; exchange_number: string; available_credit: string }>>('/exchanges', { customer_id: customer!.id, available: 1, from: '2000-01-01', per_page: 20 }),
     enabled: !!customer && !customer.is_walk_in,
   });
-  useEffect(() => setExIds([]), [customer?.id]);
+  const custChits = useQuery({
+    queryKey: ['pos-chits', customer?.id],
+    queryFn: () => get<Paged<Member>>('/chits', { customer_id: customer!.id, status: 'active,matured', per_page: 20 }),
+    enabled: !!customer && !customer.is_walk_in,
+  });
+  const chits = custChits.data?.data ?? [];
+  const approvedCredits = (approvedEx.data?.data ?? []).filter((e) => Number(e.available_credit) > 0);
+  useEffect(() => { setExIds([]); setChitIds([]); }, [customer?.id]);
   const preview = usePreview(lines.length ? base : null);
   const p = preview.data;
   const net = p?.totals.net_payable ?? '0';
@@ -69,7 +79,7 @@ export default function Pos() {
   const rAp = useApproval(apIds.rate_override).data;
 
   const reset = () => {
-    setLines([]); setCustomer(null); setExItems([]); setExIds([]); setShowEx(false); setAdvance(''); setTenders([]); setCredit(false); setExcess(''); setApIds({}); setFromSale(null); setDone(null);
+    setLines([]); setCustomer(null); setExItems([]); setExIds([]); setChitIds([]); setShowEx(false); setAdvance(''); setTenders([]); setCredit(false); setExcess(''); setApIds({}); setFromSale(null); setDone(null);
     setTimeout(() => scanRef.current?.focus(), 50);
   };
   const checkout = useCheckout('/sales', (s) => setDone(s));
@@ -220,6 +230,37 @@ export default function Pos() {
             </div>
           )}
         </div>
+
+        {/* ------------------------------------------------ BOTTOM: old gold / silver exchange (docked under the bill) */}
+        <div className="border-t border-slate-200 bg-white">
+          <button type="button" className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50" onClick={() => setShowEx(!showEx)} aria-expanded={showEx}>
+            <RefreshCcw className="size-4 text-gold-600" />
+            <span className="font-medium text-slate-800">Old gold / silver exchange</span>
+            {exItems.length > 0 && <Badge tone="gold">{exItems.length} item{exItems.length > 1 ? 's' : ''}</Badge>}
+            {approvedCredits.length > 0 && <Badge tone="emerald">{approvedCredits.length} approved credit{approvedCredits.length > 1 ? 's' : ''}</Badge>}
+            <span className="flex-1" />
+            {Number(p?.totals.exchange_credit) > 0 && <span className="num text-sm font-semibold text-emerald-700">−{money(p?.totals.exchange_credit)}</span>}
+            {showEx ? <ChevronDown className="size-4 text-slate-500" /> : <ChevronUp className="size-4 text-slate-500" />}
+          </button>
+          {showEx && (
+            <div className="max-h-[45vh] space-y-3 overflow-y-auto border-t border-slate-100 bg-slate-50/60 px-4 py-3">
+              {approvedCredits.length > 0 && (
+                <div className="rounded-lg bg-gold-50 p-3 text-sm">
+                  <div className="mb-1 font-medium text-gold-700">Approved old gold credit</div>
+                  <div className="grid gap-1 sm:grid-cols-2">
+                    {approvedCredits.map((e) => (
+                      <label key={e.id} className="flex items-center justify-between gap-2 rounded bg-white/60 px-2 py-1">
+                        <span className="flex items-center gap-2"><input type="checkbox" checked={exIds.includes(e.id)} onChange={(ev) => setExIds(ev.target.checked ? [...exIds, e.id] : exIds.filter((x) => x !== e.id))} />{e.exchange_number}</span>
+                        <span className="num">{money(e.available_credit)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <ExchangeEditor items={exItems} onChange={setExItems} preview={p?.exchange_items} />
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ------------------------------------------------ RIGHT: customer, totals, payment */}
@@ -228,27 +269,35 @@ export default function Pos() {
           <Field label="Customer"><CustomerPicker value={customer} onChange={setCustomer} /></Field>
           {customer && Number(customer.advance_balance) > 0 && (
             <Field label={`Use advance (available ${money(customer.advance_balance)})`}>
-              <div className="flex gap-1.5"><NumInput value={advance} onChange={(e) => setAdvance(e.target.value)} /><Button size="sm" variant="outline" onClick={() => setAdvance(Math.min(Number(customer.advance_balance), Number(p?.totals.invoice_total ?? 0) - Number(p?.totals.exchange_credit ?? 0)).toFixed(2))}>Max</Button></div>
+              <div className="flex gap-1.5"><NumInput value={advance} onChange={(e) => setAdvance(e.target.value)} /><Button size="sm" variant="outline" onClick={() => setAdvance(Math.min(Number(customer.advance_balance), Math.max(0, Number(p?.totals.invoice_total ?? 0) - Number(p?.totals.exchange_credit ?? 0) - Number(p?.totals.chit_applied ?? 0))).toFixed(2))}>Max</Button></div>
             </Field>
           )}
-          {(approvedEx.data?.data ?? []).filter((e) => Number(e.available_credit) > 0).length > 0 && (
-            <div className="rounded-lg bg-gold-50 p-3 text-sm">
-              <div className="mb-1 font-medium text-gold-700">Approved old gold credit</div>
-              {approvedEx.data!.data.filter((e) => Number(e.available_credit) > 0).map((e) => (
-                <label key={e.id} className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2"><input type="checkbox" checked={exIds.includes(e.id)} onChange={(ev) => setExIds(ev.target.checked ? [...exIds, e.id] : exIds.filter((x) => x !== e.id))} />{e.exchange_number}</span>
-                  <span className="num">{money(e.available_credit)}</span>
-                </label>
-              ))}
+          {chits.length > 0 && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-sm">
+              <div className="mb-1.5 flex items-center gap-2 font-medium text-emerald-900"><PiggyBank className="size-4" />Chit scheme</div>
+              <div className="space-y-1.5">
+                {chits.map((c) => {
+                  const v = c.valuation;
+                  const applied = p?.chits?.find((x) => x.id === c.id);
+                  return (
+                    <label key={c.id} className={cn('flex items-start gap-2 rounded-md bg-white px-2 py-1.5', !v.eligible && 'opacity-60')}>
+                      <input type="checkbox" className="mt-1" disabled={!v.eligible} checked={chitIds.includes(c.id)}
+                        onChange={(ev) => setChitIds(ev.target.checked ? [...chitIds, c.id] : chitIds.filter((x) => x !== c.id))} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex justify-between gap-2"><span className="font-medium">{c.enrollment_number}</span><span className="num font-semibold text-emerald-700">{money(v.value)}</span></span>
+                        <span className="block text-xs text-slate-500">
+                          {c.scheme?.name} · {c.installments_paid}/{c.duration_months} paid{Number(v.bonus) > 0 ? ` · bonus ${money(v.bonus)}` : ''}
+                          {c.scheme_type === 'weight' && ` · ${grams(c.total_weight)}`}
+                        </span>
+                        {!v.eligible && <span className="block text-xs text-amber-700">{v.reason}</span>}
+                        {applied && Number(applied.to_advance) > 0 && <span className="block text-xs text-emerald-700">{money(applied.to_advance)} goes to advance</span>}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           )}
-          <div>
-            <button className="flex w-full items-center justify-between text-sm font-medium text-slate-700" onClick={() => { setShowEx(!showEx); if (!exItems.length) setExItems([]); }}>
-              <span className="flex items-center gap-2"><RefreshCcw className="size-4 text-gold-600" />Old gold / silver exchange {exItems.length > 0 && <Badge tone="gold">{exItems.length}</Badge>}</span>
-              {showEx ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-            </button>
-            {showEx && <div className="mt-2"><ExchangeEditor items={exItems} onChange={setExItems} preview={p?.exchange_items} /></div>}
-          </div>
           <div className="rounded-lg border border-slate-200 p-3"><TotalsPanel p={p} loading={preview.isFetching} /></div>
           <Warnings list={p?.warnings} error={preview.error} />
           <ApprovalGate preview={p} ids={apIds} setIds={setApIds} />
